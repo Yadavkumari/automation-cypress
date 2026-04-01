@@ -1,0 +1,10 @@
+[
+  "<button class=\"rw-pill\">Cart 0</button>",
+  "<button class=\"rw-btn rw-btn-ghost\">Sign out</button>",
+  "<a aria-current=\"page\" class=\"rw-nav-item active\" href=\"/app/dashboard\" data-discover=\"true\">Dashboard</a>",
+  "<a class=\"rw-nav-item\" href=\"/app/products\" data-discover=\"true\">Products</a>",
+  "<a class=\"rw-nav-item\" href=\"/app/cart\" data-discover=\"true\">Cart</a>",
+  "<a class=\"rw-nav-item\" href=\"/app/checkout\" data-discover=\"true\">Checkout</a>",
+  "<a class=\"rw-nav-item\" href=\"/app/settings\" data-discover=\"true\">Settings</a>",
+  "<button class=\"rw-btn rw-btn-ghost\">Reorder widgets</button>"
+]
