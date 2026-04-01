@@ -1,0 +1,9 @@
+node_modules/
+cypress/videos/
+cypress/screenshots/
+cypress/downloads/
+locators.json
+products.json
+dashboard.json
+out.txt
+result.json
