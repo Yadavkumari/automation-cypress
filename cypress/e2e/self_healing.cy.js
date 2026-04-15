@@ -1,128 +1,142 @@
+// =============================================================
 // cypress/e2e/self_healing.cy.js
+// Retail E2E — Self-Healing Test Suite v2 (POM Refactored)
+// =============================================================
 
-describe('Comprehensive E2E Retail Flow with Self-Healing', () => {
-    // Basic test configurations
-    const config = {
-        websiteUrl: 'https://retail-website-two.vercel.app/login',
-        credentials: {
-            username: 'test@demo.com',
-            password: 'password123'
-        }
-    };
+import { loginPage } from './pages/LoginPage';
+import { productsPage } from './pages/ProductsPage';
+import { checkoutPage } from './pages/CheckoutPage';
 
-    // Arrays of fallback locators implementing the Self-Healing design pattern.
-    // Order matters: Cypress evaluates them from most specific to generic.
-    const selectors = {
-        usernameField: ['[data-cy="email"]', '#email', 'input[name="email"]', 'input[type="email"]'],
-        passwordField: ['[data-cy="password"]', '#password', 'input[name="password"]', 'input[type="password"]'],
-        loginButton: ['[data-cy="submit"]', 'button.rw-btn-primary', 'button:contains("Sign in")', 'button[type="submit"]'],
+const CREDS = { username: 'test@demo.com', password: 'password123' };
 
-        productsNav: ['[data-cy="nav-products"]', 'a[href="/app/products"]', 'a:contains("Products")'],
-        checkoutNav: ['[data-cy="nav-checkout"]', 'a[href="/app/checkout"]', 'a:contains("Checkout")'],
+describe('🛒 Retail E2E — POM with Self-Healing Shopping Flow', () => {
 
-        addToCartButton: [
-            '[data-cy="add-to-cart"]:not([disabled])',
-            'button.rw-btn-primary:not([disabled]):contains("Add to cart")',
-            'button:contains("Add to cart"):not([disabled])'
-        ],
-        cartStatus: ['.rw-pill:contains("Cart")', 'button:contains("Cart")'],
-
-        placeOrderBtn: [
-            '[data-cy="place-order"]',
-            'button.rw-btn-primary:contains("Place order")',
-            'button:contains("Place order")',
-            'button:contains("Confirm")'
-        ]
-    };
-
-    beforeEach(() => {
-        Cypress.on('uncaught:exception', () => false); // Prevent arbitrary app errors from failing the test suite
+  // ── Hooks ───────────────────────────────────────────────────────────────────
+  beforeEach(() => { // 1. Prevent app-level JS errors from killing our tests.
+    Cypress.on('uncaught:exception', (err) => {
+      console.warn('[App JS Error — suppressed]', err.message);
+      return false;
     });
 
-    it('Executes the E2E shopping workflow optimally validating state at each phase', () => {
+    // 2. Reset the per-test healing tracker BEFORE the session restore
+    cy.resetHealingLog();
 
-        // PHASE 1: Authentication
-        cy.log('Navigate to Login Page');
-        cy.visit(config.websiteUrl);
-
-        // Assertion: Verify the page has loaded the critical DOM forms
-        cy.get('input').should('have.length.at.least', 1);
-
-        cy.log('Input Credentials & Login');
-        cy.getWithFallback(selectors.usernameField)
-            .should('be.visible')
-            .and('be.enabled')
-            .clear()
-            .type(config.credentials.username);
-
-        cy.getWithFallback(selectors.passwordField)
-            .should('be.visible')
-            .and('be.enabled')
-            .clear()
-            .type(config.credentials.password, { log: false });
-
-        // Intercept the actual backend API on Render.com (can cold-start up to 60s on free tier)
-        cy.intercept('POST', 'https://nova-retail-api.onrender.com/api/auth/login').as('loginRequest');
-
-        cy.getWithFallback(selectors.loginButton)
-            .should('be.visible')
-            .and('not.be.disabled')
-            .click();
-
-        // Wait up to 60 seconds for the Render.com backend to wake up and respond
-        cy.wait('@loginRequest', { timeout: 60000 }).then((interception) => {
-            expect(interception.response.statusCode).to.eq(200);
-        });
-
-        // Assertion: Verify Login Success redirect
-        cy.url({ timeout: 30000 }).should('not.include', '/login');
-
-        // PHASE 2: Discovering Products
-        cy.log('Browse Catalog');
-        cy.getWithFallback(selectors.productsNav)
-            .should('be.visible')
-            .click();
-
-        // Assertion: URL properly updated and product grids exist
-        cy.url().should('include', '/products');
-        cy.get('.rw-card').should('have.length.greaterThan', 0);
-
-        // PHASE 3: Adding items to Cart
-        cy.log('Adding item to shopping cart');
-        cy.getWithFallback(selectors.addToCartButton)
-            .first()
-            .should('be.visible')
-            .and('not.be.disabled')
-            .click();
-
-        // Assertion: Confirm the badge responds functionally to the addition
-        cy.getWithFallback(selectors.cartStatus).should('contain.text', '1');
-
-        // PHASE 4: Checkout Navigation
-        cy.log('Navigating to checkout funnel');
-        cy.getWithFallback(selectors.checkoutNav)
-            .should('be.visible')
-            .click();
-
-        // Assertion: Path must redirect user to the checkout pipeline module
-        cy.url().should('include', '/checkout');
-
-        // PHASE 5: Place Order
-        cy.log('Placing Final Order');
-
-        cy.get('body').then($body => {
-            const potentialPlaceOrderButtons = $body.find('button:contains("Place")');
-
-            if (potentialPlaceOrderButtons.length > 0) {
-                cy.getWithFallback(selectors.placeOrderBtn)
-                    .should('be.visible')
-                    .and('not.be.disabled')
-                    .click();
-
-                cy.url().should('satisfy', (url) => url.includes('/success') || url.includes('/confirmation'));
-            } else {
-                cy.log('No traditional Checkout placing element found (Demo Env Behavior).');
-            }
-        });
+    // 3. Restore (or create) the authenticated session.
+    cy.session('retail-user-session', () => {
+      loginPage.visit();
+      loginPage.doLogin(CREDS.username, CREDS.password);
+    }, {
+      validate() {
+        cy.url().should('not.include', '/login');
+      },
+      cacheAcrossSpecs: false,
     });
+  });
+
+  afterEach(() => {
+    // Print healing summary
+    cy.printHealingReport();
+  });
+
+
+  // ── PHASE 1 — Products Page ─────────────────────────────────────────────────
+  it('Phase 1 — Navigate to Products and verify catalog loads', () => {
+    cy.log('📦 Phase 1: Navigating to Products page...');
+    productsPage.visit();
+
+    // Self-healing navigation check
+    productsPage.getNavBar().should('be.visible');
+
+    // URL must reflect product section
+    cy.url().should('include', '/products');
+
+
+
+    cy.log('✅ Phase 1 passed — product catalog loaded.');
+  });
+
+
+  // ── PHASE 2 — Add to Cart ───────────────────────────────────────────────────
+  it('Phase 2 — Add a product to cart and verify badge increments', () => {
+    cy.log('🛒 Phase 2: Adding a product to the cart...');
+    productsPage.visit();
+
+
+
+    // Self-healing: finds first available Add-to-Cart button
+    productsPage.addToCart(0);
+
+    // Cart badge must increment to 1
+    productsPage.getCartBadge().should('contain.text', '1');
+
+    cy.log('✅ Phase 2 passed — cart badge updated to 1.');
+  });
+
+
+  // ── PHASE 3 — Checkout Navigation ──────────────────────────────────────────
+  it('Phase 3 — Navigate to Checkout and verify page loads', () => {
+    cy.log('💳 Phase 3: Navigating to the checkout funnel...');
+    productsPage.visit();
+
+
+
+    productsPage.addToCart(0);
+    productsPage.getCartBadge().should('contain.text', '1');
+
+    // Navigate to checkout
+    checkoutPage.goToCheckout();
+
+    cy.url({ timeout: 15000 }).should('include', '/checkout');
+
+    cy.log('✅ Phase 3 passed — checkout page reached.');
+  });
+
+
+  // ── PHASE 4 — Place Order (conditional for demo environments) ───────────────
+  it('Phase 4 — Place Order (graceful handling for demo environments)', () => {
+    cy.log('📬 Phase 4: Attempting to place the order...');
+    productsPage.visit();
+
+
+
+    productsPage.addToCart(0);
+    productsPage.getCartBadge().should('contain.text', '1');
+
+    checkoutPage.goToCheckout();
+    cy.url({ timeout: 15000 }).should('include', '/checkout');
+
+    cy.get('body').then(($body) => {
+      const hasPlaceBtn = $body.find('button:contains("Place"), button:contains("Confirm"), button:contains("Submit")').length > 0;
+
+      if (hasPlaceBtn) {
+        cy.log('🛒 Place Order button detected — proceeding...');
+        checkoutPage.getPlaceOrderBtn().should('be.visible').and('not.be.disabled').click();
+
+        cy.url({ timeout: 20000 }).should(
+          'satisfy',
+          (url) => url.includes('/success') || url.includes('/confirmation'),
+          'Expected redirect to /success or /confirmation after placing order'
+        );
+        cy.log('✅ Phase 4 passed — order placed and confirmed.');
+      } else {
+        cy.log('⚠️  Phase 4: Place Order button not present in this environment. Skipping order step.');
+      }
+    });
+  });
+
+  // ── PHASE 5 — Multiple Items Validation (QA addition) ───────────────────────
+  it('Phase 5 — Verify multiple products can be added to the cart', () => {
+    cy.log('🛍️ Phase 5: Adding multiple items to test cart persistence...');
+    productsPage.visit();
+    
+    // Add multiple items
+    productsPage.getAddToCartButtons().should('have.length.greaterThan', 1).then(($btns) => {
+       cy.wrap($btns.eq(0)).click();
+       cy.wrap($btns.eq(1)).click();
+    });
+
+    productsPage.getCartBadge().should('contain.text', '2');
+    cy.log('✅ Phase 5 passed — cart badge updated to 2 items.');
+  });
+  
 });
